@@ -79,9 +79,28 @@ export const AuthOnboardingModal: React.FC<AuthOnboardingModalProps> = ({
     try {
       await onGoogleSignIn(authTab === 'create' ? role : undefined);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to sign in with Google.'
-      );
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      const message =
+        err instanceof Error ? err.message : 'Unable to sign in with Google.';
+
+      if (code === 'auth/unauthorized-domain' || message.includes('auth/unauthorized-domain')) {
+        const host =
+          typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        setError(
+          `Sign-in is blocked because "${host}" is not authorized in Firebase Authentication. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, then refresh and try again.`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setError(
+          'Your browser blocked the Google Sign-In popup. Please allow popups for this site and try again.'
+        );
+      } else if (code === 'auth/popup-closed-by-user') {
+        setError('Sign-in was cancelled before finishing.');
+      } else {
+        setError(message);
+      }
     } finally {
       setBusy(false);
     }

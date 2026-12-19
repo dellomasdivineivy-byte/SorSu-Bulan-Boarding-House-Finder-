@@ -1,15 +1,49 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import defaultConfig from '../firebase-applet-config.json';
+
+const readEnv = (value: string | undefined, fallback: string): string => {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : fallback;
+};
+
+const firebaseConfig = {
+  apiKey: readEnv(import.meta.env.VITE_FIREBASE_API_KEY, defaultConfig.apiKey),
+  authDomain: readEnv(
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    defaultConfig.authDomain
+  ),
+  projectId: readEnv(
+    import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    defaultConfig.projectId
+  ),
+  storageBucket: readEnv(
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    defaultConfig.storageBucket
+  ),
+  messagingSenderId: readEnv(
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    defaultConfig.messagingSenderId
+  ),
+  appId: readEnv(import.meta.env.VITE_FIREBASE_APP_ID, defaultConfig.appId),
+};
+
+const firestoreDatabaseId = readEnv(
+  import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID,
+  defaultConfig.firestoreDatabaseId
+);
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = getFirestore(app, firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-export const ADMIN_EMAIL = 'dellomasdivineivy21@gmail.com';
+export const ADMIN_EMAIL = readEnv(
+  import.meta.env.VITE_ADMIN_EMAIL,
+  'dellomasdivineivy21@gmail.com'
+);
 
 export enum OperationType {
   CREATE = 'create',
