@@ -1,0 +1,202 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Marker document identifying a verified administrator UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "AdminRequest": {
+      "title": "AdminRequest",
+      "description": "Pending administrator account access request awaiting verification by an existing admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 120 },
+        "contactNumber": { "type": "string", "maxLength": 20 },
+        "reason": { "type": "string", "minLength": 5, "maxLength": 300 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "contactNumber", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII user account profile with role (student or owner).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "firstName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "middleName": { "type": "string", "maxLength": 40 },
+        "lastName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "role": { "type": "string", "enum": ["student", "owner"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "firstName", "lastName", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document containing email and contact number.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 120 },
+        "contactNumber": { "type": "string", "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "contactNumber", "updatedAt"]
+    },
+    "BoardingHouse": {
+      "title": "BoardingHouse",
+      "description": "Boarding house listing near SorSu Bulan Campus.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "address": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "barangay": { "type": "string", "maxLength": 60 },
+        "monthlyRent": { "type": "number" },
+        "description": { "type": "string", "maxLength": 600 },
+        "inclusions": { "type": "string", "maxLength": 500 },
+        "wifiAvailable": { "type": "boolean" },
+        "subMeteredElectricity": { "type": "boolean" },
+        "signalNotes": { "type": "string", "maxLength": 140 },
+        "roomCondition": { "type": "string", "maxLength": 300 },
+        "contactNumber": { "type": "string", "maxLength": 20 },
+        "distanceMinutes": { "type": "number" },
+        "curfewNotes": { "type": "string", "maxLength": 120 },
+        "coverPhoto": { "type": "string", "maxLength": 120000 },
+        "availableSlots": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "ownerName", "name", "address", "barangay", "monthlyRent", "wifiAvailable", "subMeteredElectricity", "availableSlots", "status", "createdAt", "updatedAt"]
+    },
+    "HousePhoto": {
+      "title": "HousePhoto",
+      "description": "Exterior or shared facility photo for a boarding house.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boardingHouseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["exterior", "cr", "kitchen", "other"] },
+        "url": { "type": "string", "minLength": 1, "maxLength": 120000 },
+        "caption": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boardingHouseId", "ownerId", "category", "url", "createdAt"]
+    },
+    "RoomListing": {
+      "title": "RoomListing",
+      "description": "Individual room type and availability within a boarding house.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boardingHouseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boardingHouseName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "houseStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomType": { "type": "string", "enum": ["Single", "Shared", "Bedspace"] },
+        "capacity": { "type": "number" },
+        "availableSlots": { "type": "number" },
+        "availabilityStatus": { "type": "string", "enum": ["Available", "Full", "Unknown"] },
+        "monthlyRent": { "type": "number" },
+        "roomCondition": { "type": "string", "maxLength": 300 },
+        "photoUrl": { "type": "string", "maxLength": 120000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boardingHouseId", "boardingHouseName", "houseStatus", "ownerId", "roomType", "capacity", "availableSlots", "availabilityStatus", "monthlyRent", "createdAt", "updatedAt"]
+    },
+    "Feedback": {
+      "title": "Feedback",
+      "description": "Student review and rating on a boarding house.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boardingHouseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "houseStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boardingHouseId", "houseStatus", "studentId", "studentName", "rating", "comment", "createdAt"]
+    },
+    "Reservation": {
+      "title": "Reservation",
+      "description": "Room slot reservation inquiry submitted by a student.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boardingHouseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boardingHouseName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "roomId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomType": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "monthlyRent": { "type": "number" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "studentContact": { "type": "string", "maxLength": 20 },
+        "message": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "cancelled"] },
+        "seenByStudent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boardingHouseId", "boardingHouseName", "roomId", "roomType", "monthlyRent", "ownerId", "studentId", "studentName", "status", "seenByStudent", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Administrator access control list."
+    },
+    "/adminRequests/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRequest" },
+      "description": "Pending administrator account requests submitted by users awaiting admin approval."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public-safe user profile storing display name and role."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Private PII subcollection storing email and contact number."
+    },
+    "/boardingHouses/{houseId}": {
+      "schema": { "$ref": "#/entities/BoardingHouse" },
+      "description": "Boarding house listings in Bulan."
+    },
+    "/boardingHouses/{houseId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/HousePhoto" },
+      "description": "Boarding house exterior and shared facility photos."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/RoomListing" },
+      "description": "Room listings linked to boarding houses."
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/Feedback" },
+      "description": "Student feedback and ratings for boarding houses."
+    },
+    "/reservations/{reservationId}": {
+      "schema": { "$ref": "#/entities/Reservation" },
+      "description": "Student room reservation requests."
+    }
+  }
+}

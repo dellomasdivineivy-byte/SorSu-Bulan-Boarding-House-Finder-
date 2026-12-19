@@ -1,0 +1,22 @@
+
+# Dependencies
+node_modules/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Build files
+dist/
+build/
+
+# Logs
+*.log
+
+# Local configuration
+.DS_Store
+Thumbs.db
+
+
+Boarding_House_Information_System_Updated/

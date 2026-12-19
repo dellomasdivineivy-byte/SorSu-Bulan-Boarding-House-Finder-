@@ -1,0 +1,515 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection health check document (single doc get only)
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'dellomasdivineivy21@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    // Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'firstName', 'lastName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'firstName', 'middleName', 'lastName', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 40
+        && (!('middleName' in data) || (data.middleName is string && data.middleName.size() <= 40))
+        && data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 40
+        && data.role in ['student', 'owner']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'contactNumber', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'contactNumber', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.contactNumber is string && data.contactNumber.size() <= 20
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBoardingHouse(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'ownerName', 'name', 'address', 'barangay',
+          'monthlyRent', 'wifiAvailable', 'subMeteredElectricity',
+          'availableSlots', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'ownerName', 'name', 'address', 'barangay',
+          'monthlyRent', 'description', 'inclusions', 'wifiAvailable',
+          'subMeteredElectricity', 'signalNotes', 'roomCondition',
+          'contactNumber', 'distanceMinutes', 'curfewNotes', 'coverPhoto',
+          'availableSlots', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.address is string && data.address.size() >= 3 && data.address.size() <= 160
+        && data.barangay is string && data.barangay.size() <= 60
+        && data.monthlyRent is number && data.monthlyRent >= 1 && data.monthlyRent <= 100000
+        && (!('description' in data) || (data.description is string && data.description.size() <= 600))
+        && (!('inclusions' in data) || (data.inclusions is string && data.inclusions.size() <= 500))
+        && data.wifiAvailable is bool
+        && data.subMeteredElectricity is bool
+        && (!('signalNotes' in data) || (data.signalNotes is string && data.signalNotes.size() <= 140))
+        && (!('roomCondition' in data) || (data.roomCondition is string && data.roomCondition.size() <= 300))
+        && (!('contactNumber' in data) || (data.contactNumber is string && data.contactNumber.size() <= 20))
+        && (!('distanceMinutes' in data) || (data.distanceMinutes is number && data.distanceMinutes >= 1 && data.distanceMinutes <= 120))
+        && (!('curfewNotes' in data) || (data.curfewNotes is string && data.curfewNotes.size() <= 120))
+        && (!('coverPhoto' in data) || (data.coverPhoto is string && data.coverPhoto.size() <= 120000))
+        && data.availableSlots is number && data.availableSlots >= 0 && data.availableSlots <= 500
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHousePhoto(data, houseId) {
+      return data.keys().hasAll(['id', 'boardingHouseId', 'ownerId', 'category', 'url', 'createdAt'])
+        && data.keys().hasOnly(['id', 'boardingHouseId', 'ownerId', 'category', 'url', 'caption', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.boardingHouseId)
+        && data.boardingHouseId == houseId
+        && isValidId(data.ownerId)
+        && data.category in ['exterior', 'cr', 'kitchen', 'other']
+        && data.url is string && data.url.size() >= 1 && data.url.size() <= 120000
+        && (!('caption' in data) || (data.caption is string && data.caption.size() <= 100))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRoom(data) {
+      return data.keys().hasAll([
+          'id', 'boardingHouseId', 'boardingHouseName', 'houseStatus',
+          'ownerId', 'roomType', 'capacity', 'availableSlots',
+          'availabilityStatus', 'monthlyRent', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boardingHouseId', 'boardingHouseName', 'houseStatus',
+          'ownerId', 'roomType', 'capacity', 'availableSlots',
+          'availabilityStatus', 'monthlyRent', 'roomCondition',
+          'photoUrl', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.boardingHouseId)
+        && data.boardingHouseName is string && data.boardingHouseName.size() >= 1 && data.boardingHouseName.size() <= 80
+        && data.houseStatus in ['pending', 'approved', 'rejected']
+        && isValidId(data.ownerId)
+        && data.roomType in ['Single', 'Shared', 'Bedspace']
+        && data.capacity is number && data.capacity >= 1 && data.capacity <= 50
+        && data.availableSlots is number && data.availableSlots >= 0 && data.availableSlots <= data.capacity
+        && data.availabilityStatus in ['Available', 'Full', 'Unknown']
+        && data.monthlyRent is number && data.monthlyRent >= 1 && data.monthlyRent <= 100000
+        && (!('roomCondition' in data) || (data.roomCondition is string && data.roomCondition.size() <= 300))
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 120000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeedback(data) {
+      return data.keys().hasAll(['id', 'boardingHouseId', 'houseStatus', 'studentId', 'studentName', 'rating', 'comment', 'createdAt'])
+        && data.keys().hasOnly(['id', 'boardingHouseId', 'houseStatus', 'studentId', 'studentName', 'rating', 'comment', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.boardingHouseId)
+        && data.houseStatus in ['pending', 'approved', 'rejected']
+        && isValidId(data.studentId)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 3 && data.comment.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReservation(data) {
+      return data.keys().hasAll([
+          'id', 'boardingHouseId', 'boardingHouseName', 'roomId',
+          'roomType', 'monthlyRent', 'ownerId', 'studentId',
+          'studentName', 'status', 'seenByStudent', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boardingHouseId', 'boardingHouseName', 'roomId',
+          'roomType', 'monthlyRent', 'ownerId', 'studentId',
+          'studentName', 'studentContact', 'message', 'status',
+          'seenByStudent', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.boardingHouseId)
+        && data.boardingHouseName is string && data.boardingHouseName.size() >= 1 && data.boardingHouseName.size() <= 80
+        && isValidId(data.roomId)
+        && data.roomType is string && data.roomType.size() >= 1 && data.roomType.size() <= 30
+        && data.monthlyRent is number && data.monthlyRent >= 1 && data.monthlyRent <= 100000
+        && isValidId(data.ownerId)
+        && isValidId(data.studentId)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100
+        && (!('studentContact' in data) || (data.studentContact is string && data.studentContact.size() <= 20))
+        && (!('message' in data) || (data.message is string && data.message.size() <= 400))
+        && data.status in ['pending', 'approved', 'rejected', 'cancelled']
+        && data.seenByStudent is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminRequest(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'contactNumber', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'contactNumber', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.contactNumber is string && data.contactNumber.size() <= 20
+        && data.reason is string && data.reason.size() >= 5 && data.reason.size() <= 300
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Admins
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isVerifiedUser()
+        && isAdmin()
+        && isValidAdminRecord(incoming(), uid)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
+    }
+
+    // Admin Access Requests (owner creates pending; existing verified admin approves/rejects)
+    match /adminRequests/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isVerifiedUser()
+        && isOwner(uid)
+        && isValidAdminRequest(incoming(), uid)
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isVerifiedUser()
+        && isAdmin()
+        && isValidAdminRequest(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // Users (PII isolated in /private subcollection)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'firstName', 'middleName', 'lastName', 'role', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isAdmin();
+        allow create: if isValidId(userId) && isValidId(docId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId)
+          && isVerifiedUser()
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'contactNumber', 'updatedAt']))
+          );
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+    }
+
+    // Boarding Houses
+    match /boardingHouses/{houseId} {
+      allow get: if isValidId(houseId) && (
+        existing().status == 'approved' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if existing().status == 'approved' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin();
+      allow create: if isValidId(houseId)
+        && isVerifiedUser()
+        && isValidBoardingHouse(incoming())
+        && incoming().id == houseId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (incoming().ownerId == request.auth.uid && incoming().status == 'pending')
+        );
+      allow update: if isValidId(houseId)
+        && isVerifiedUser()
+        && isValidBoardingHouse(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'address', 'barangay', 'monthlyRent', 'description',
+              'inclusions', 'wifiAvailable', 'subMeteredElectricity',
+              'signalNotes', 'roomCondition', 'contactNumber', 'distanceMinutes',
+              'curfewNotes', 'coverPhoto', 'availableSlots', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(houseId) && isVerifiedUser() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+
+      // Photos subcollection (Master Gate checks parent boarding house)
+      match /photos/{photoId} {
+        allow get: if isValidId(houseId) && isValidId(photoId) && (
+          get(/databases/$(database)/documents/boardingHouses/$(houseId)).data.status == 'approved' ||
+          (isSignedIn() && existing().ownerId == request.auth.uid) ||
+          isAdmin()
+        );
+        allow list: if (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin())) ||
+          get(/databases/$(database)/documents/boardingHouses/$(houseId)).data.status == 'approved';
+        allow create: if isValidId(houseId) && isValidId(photoId)
+          && isVerifiedUser()
+          && isValidHousePhoto(incoming(), houseId)
+          && incoming().id == photoId
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/boardingHouses/$(houseId))
+          && (
+            isAdmin() ||
+            (
+              incoming().ownerId == request.auth.uid &&
+              get(/databases/$(database)/documents/boardingHouses/$(houseId)).data.ownerId == request.auth.uid
+            )
+          );
+        allow delete: if isValidId(houseId) && isValidId(photoId) && isVerifiedUser() && (
+          existing().ownerId == request.auth.uid || isAdmin()
+        );
+      }
+    }
+
+    // Rooms
+    match /rooms/{roomId} {
+      allow get: if isValidId(roomId) && (
+        existing().houseStatus == 'approved' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if existing().houseStatus == 'approved' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin();
+      allow create: if isValidId(roomId)
+        && isVerifiedUser()
+        && isValidRoom(incoming())
+        && incoming().id == roomId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/boardingHouses/$(incoming().boardingHouseId))
+        && (
+          isAdmin() ||
+          (
+            incoming().ownerId == request.auth.uid &&
+            get(/databases/$(database)/documents/boardingHouses/$(incoming().boardingHouseId)).data.ownerId == request.auth.uid &&
+            incoming().houseStatus == get(/databases/$(database)/documents/boardingHouses/$(incoming().boardingHouseId)).data.status
+          )
+        );
+      allow update: if isValidId(roomId)
+        && isVerifiedUser()
+        && isValidRoom(incoming())
+        && incoming().id == existing().id
+        && incoming().boardingHouseId == existing().boardingHouseId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().houseStatus == existing().houseStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'roomType', 'capacity', 'availableSlots', 'availabilityStatus',
+              'monthlyRent', 'roomCondition', 'photoUrl', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(roomId) && isVerifiedUser() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // Student Feedback
+    match /feedback/{feedbackId} {
+      allow get: if isValidId(feedbackId) && (
+        existing().houseStatus == 'approved' ||
+        (isSignedIn() && existing().studentId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if existing().houseStatus == 'approved' ||
+        (isSignedIn() && existing().studentId == request.auth.uid) ||
+        isAdmin();
+      allow create: if isValidId(feedbackId)
+        && isVerifiedUser()
+        && isValidFeedback(incoming())
+        && incoming().id == feedbackId
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/boardingHouses/$(incoming().boardingHouseId))
+        && (
+          isAdmin() ||
+          (
+            incoming().studentId == request.auth.uid &&
+            get(/databases/$(database)/documents/boardingHouses/$(incoming().boardingHouseId)).data.status == 'approved' &&
+            incoming().houseStatus == 'approved'
+          )
+        );
+      allow delete: if isValidId(feedbackId) && isVerifiedUser() && (
+        existing().studentId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // Reservations
+    match /reservations/{reservationId} {
+      allow get: if isValidId(reservationId) && isSignedIn() && (
+        existing().studentId == request.auth.uid ||
+        existing().ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().studentId == request.auth.uid ||
+        existing().ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(reservationId)
+        && isVerifiedUser()
+        && isValidReservation(incoming())
+        && incoming().id == reservationId
+        && incoming().studentId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().seenByStudent == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/boardingHouses/$(incoming().boardingHouseId))
+        && exists(/databases/$(database)/documents/rooms/$(incoming().roomId))
+        && get(/databases/$(database)/documents/boardingHouses/$(incoming().boardingHouseId)).data.status == 'approved'
+        && get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.boardingHouseId == incoming().boardingHouseId
+        && get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.ownerId == incoming().ownerId;
+      allow update: if isValidId(reservationId)
+        && isVerifiedUser()
+        && isValidReservation(incoming())
+        && incoming().id == existing().id
+        && incoming().boardingHouseId == existing().boardingHouseId
+        && incoming().roomId == existing().roomId
+        && incoming().ownerId == existing().ownerId
+        && incoming().studentId == existing().studentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          // Owner Action: Approve or Reject while pending
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status in ['approved', 'rejected'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Student Action: Cancel while pending
+          (
+            existing().studentId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Student Action: Mark notification seen
+          (
+            existing().studentId == request.auth.uid &&
+            existing().status != 'pending' &&
+            incoming().status == existing().status &&
+            incoming().seenByStudent == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['seenByStudent', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(reservationId) && isVerifiedUser() && (
+        existing().studentId == request.auth.uid || isAdmin()
+      );
+    }
+  }
+}

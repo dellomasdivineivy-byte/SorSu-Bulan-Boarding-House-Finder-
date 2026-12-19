@@ -1,0 +1,6 @@
+{
+  "name": "SorSu Bulan Boarding House Finder",
+  "description": "Find, compare, and reserve verified student boarding houses near Sorsogon State University – Bulan Campus.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
