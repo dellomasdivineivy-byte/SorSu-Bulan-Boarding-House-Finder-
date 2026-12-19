@@ -1,12 +1,12 @@
 {
-  "projectId": "gen-lang-client-0452241562",
-  "appId": "1:363037619491:web:791822a0cd48fbdbcb8896",
-  "apiKey": "AIzaSyDWqn2AbJid-ufP_TOC5piKVqn4qX8vaco",
-  "authDomain": "gen-lang-client-0452241562.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-d73fe140-3de4-45aa-b1f0-6c9a234b58e2",
-  "storageBucket": "gen-lang-client-0452241562.firebasestorage.app",
-  "messagingSenderId": "363037619491",
+  "projectId": "sorsu-bulan-finder",
+  "appId": "1:732780711690:web:07584d0456ac6b276934f3",
+  "apiKey": "AIzaSyDiiNCGIHYGkXw8F9A-uvsD0O_5fXeGeOc",
+  "authDomain": "sorsu-bulan-finder.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "sorsu-bulan-finder.firebasestorage.app",
+  "messagingSenderId": "732780711690",
   "measurementId": "",
-  "oAuthClientId": "363037619491-gmnui4p5klptlisidplbm1f1fmonv69i.apps.googleusercontent.com",
+  "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }
