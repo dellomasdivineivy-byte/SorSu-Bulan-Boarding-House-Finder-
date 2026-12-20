@@ -1,8 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { X } from 'lucide-react';
 import { AboutPage } from './components/AboutPage';
-import { AuthOnboardingModal } from './components/AuthOnboardingModal';
+import {
+  AuthOnboardingModal,
+  type RegistrationDraft,
+} from './components/AuthOnboardingModal';
 import { ComparePage } from './components/ComparePage';
 import { ExplorePage } from './components/ExplorePage';
 import { ListingDetailPage } from './components/ListingDetailPage';
@@ -43,6 +46,10 @@ export default function App() {
     'signin' | 'create' | 'onboarding' | null
   >(null);
   const [pendingRole, setPendingRole] = useState<AccountSelection>('student');
+  const [pendingDraft, setPendingDraft] = useState<RegistrationDraft | null>(
+    null
+  );
+  const pendingDraftRef = useRef<RegistrationDraft | null>(null);
 
   const [firestoreListings, setFirestoreListings] = useState<BoardingHouse[]>([]);
   const [loadingListings, setLoadingListings] = useState(true);
@@ -113,9 +120,39 @@ export default function App() {
         setIsAdminRecord(adminExists);
         setMyAdminRequest(adminReq);
 
-        if (!profile) {
-          setAuthModalMode('onboarding');
+        const isExistingProfileComplete = Boolean(
+          profile &&
+            profile.firstName.trim().length >= 2 &&
+            profile.lastName.trim().length >= 2 &&
+            (privateInfo?.contactNumber?.replace(/\D/g, '').length ?? 0) >= 10
+        );
+
+        if (!isExistingProfileComplete) {
+          const draft = pendingDraftRef.current;
+          if (!profile && draft) {
+            try {
+              await finalizeRegistration(fbUser, draft, adminExists, true);
+              pendingDraftRef.current = null;
+              setPendingDraft(null);
+            } catch {
+              setAuthModalMode('onboarding');
+            }
+          } else {
+            if (profile && !draft) {
+              setPendingDraft({
+                firstName: profile.firstName || '',
+                middleName: profile.middleName || '',
+                lastName: profile.lastName || '',
+                contactNumber: privateInfo?.contactNumber || '',
+                role: profile.role,
+                adminReason: adminReq?.reason || '',
+              });
+            }
+            setAuthModalMode('onboarding');
+          }
         } else {
+          pendingDraftRef.current = null;
+          setPendingDraft(null);
           setAuthModalMode(null);
         }
       } catch (err) {
@@ -129,6 +166,7 @@ export default function App() {
     });
 
     return unsubscribe;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notify]);
 
   const displayListings = useMemo(() => {
@@ -148,7 +186,16 @@ export default function App() {
       firebaseUser.emailVerified
   );
 
-  const isAdmin = isPrimaryAdminEmail || isAdminRecord;
+  const isProfileComplete = Boolean(
+    firebaseUser &&
+      userProfile &&
+      userProfile.firstName.trim().length >= 2 &&
+      userProfile.lastName.trim().length >= 2 &&
+      (userPrivate?.contactNumber?.replace(/\D/g, '').length ?? 0) >= 10
+  );
+
+  const isAdmin =
+    isProfileComplete && (isPrimaryAdminEmail || isAdminRecord);
 
   function toggleCompare(id: string) {
     setCompareIds((prev) => {
@@ -165,62 +212,125 @@ export default function App() {
 
   function openCreateAccount(role: AccountSelection) {
     setPendingRole(role);
+    setPendingDraft(null);
+    pendingDraftRef.current = null;
     setAuthModalMode('create');
   }
 
-  async function handleGoogleSignIn(selectedRole?: AccountSelection) {
-    if (selectedRole) {
-      setPendingRole(selectedRole);
+  const finalizeRegistration = useCallback(
+    async (
+      fbUser: User,
+      data: RegistrationDraft,
+      existingAdminRecord: boolean,
+      isNewAccount: boolean
+    ) => {
+      const digits = data.contactNumber.replace(/\D/g, '');
+      const isPrimary = Boolean(
+        fbUser.email &&
+          fbUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() &&
+          fbUser.emailVerified
+      );
+      if (
+        data.firstName.trim().length < 2 ||
+        data.lastName.trim().length < 2 ||
+        digits.length < 10 ||
+        digits.length > 13 ||
+        (data.role === 'admin' &&
+          !isPrimary &&
+          !existingAdminRecord &&
+          data.adminReason.trim().length < 5)
+      ) {
+        throw new Error(
+          'Incomplete information: please fill out all required fields before continuing.'
+        );
+      }
+
+      const roleToSave: UserRole = data.role === 'admin' ? 'owner' : data.role;
+      const saved = await saveUserAccount({
+        uid: fbUser.uid,
+        firstName: data.firstName.trim(),
+        middleName: data.middleName.trim(),
+        lastName: data.lastName.trim(),
+        role: roleToSave,
+        email: fbUser.email || '',
+        contactNumber: data.contactNumber.trim(),
+        isNew: isNewAccount,
+      });
+      setUserProfile(saved.profile);
+      setUserPrivate(saved.privateInfo);
+
+      if (
+        data.role === 'admin' &&
+        !isPrimary &&
+        !existingAdminRecord &&
+        !myAdminRequest
+      ) {
+        const req = await submitAdminRequest({
+          uid: fbUser.uid,
+          displayName: saved.profile.displayName,
+          email: fbUser.email || '',
+          contactNumber: data.contactNumber.trim(),
+          reason: data.adminReason.trim(),
+        });
+        setMyAdminRequest(req);
+        setAuthModalMode(null);
+        setView('workspace');
+        notify(
+          `Welcome, ${saved.profile.displayName}! Your account is ready and your admin access request is pending approval.`
+        );
+        return;
+      }
+
+      setAuthModalMode(null);
+      setView('workspace');
+      notify(`Welcome, ${saved.profile.displayName}!`);
+    },
+    [myAdminRequest, notify]
+  );
+
+  async function handleGoogleSignIn(draft?: RegistrationDraft) {
+    if (draft) {
+      const digits = draft.contactNumber.replace(/\D/g, '');
+      if (
+        draft.firstName.trim().length < 2 ||
+        draft.lastName.trim().length < 2 ||
+        digits.length < 10 ||
+        digits.length > 13 ||
+        (draft.role === 'admin' && draft.adminReason.trim().length < 5)
+      ) {
+        throw new Error(
+          'Please complete all required information before signing in.'
+        );
+      }
+      setPendingRole(draft.role);
+      setPendingDraft(draft);
+      pendingDraftRef.current = draft;
+    } else {
+      setPendingDraft(null);
+      pendingDraftRef.current = null;
     }
     await signInWithPopup(auth, googleProvider);
   }
 
-  async function handleCompleteOnboarding(data: {
-    firstName: string;
-    middleName: string;
-    lastName: string;
-    contactNumber: string;
-    role: AccountSelection;
-    adminReason?: string;
-  }) {
+  async function handleCompleteOnboarding(data: RegistrationDraft) {
     if (!firebaseUser) return;
-    const roleToSave: UserRole = data.role === 'admin' ? 'owner' : data.role;
-    const saved = await saveUserAccount({
-      uid: firebaseUser.uid,
-      firstName: data.firstName,
-      middleName: data.middleName,
-      lastName: data.lastName,
-      role: roleToSave,
-      email: firebaseUser.email || '',
-      contactNumber: data.contactNumber,
-      isNew: true,
-    });
-    setUserProfile(saved.profile);
-    setUserPrivate(saved.privateInfo);
+    await finalizeRegistration(firebaseUser, data, isAdminRecord, !userProfile);
+    pendingDraftRef.current = null;
+    setPendingDraft(null);
+  }
 
-    if (data.role === 'admin' && !isPrimaryAdminEmail && !isAdminRecord) {
-      const req = await submitAdminRequest({
-        uid: firebaseUser.uid,
-        displayName: saved.profile.displayName,
-        email: firebaseUser.email || '',
-        contactNumber: data.contactNumber,
-        reason: data.adminReason?.trim() || 'Admin access request',
-      });
-      setMyAdminRequest(req);
-      setAuthModalMode(null);
-      setView('workspace');
-      notify(
-        `Welcome, ${saved.profile.displayName}! Your account is ready and your admin access request is pending approval.`
-      );
-      return;
-    }
-
+  async function handleCancelOnboarding() {
+    pendingDraftRef.current = null;
+    setPendingDraft(null);
     setAuthModalMode(null);
-    setView('workspace');
-    notify(`Welcome, ${saved.profile.displayName}!`);
+    await signOut(auth);
+    setView('explore');
+    notify('Sign-in cancelled. Complete all required information to enter.');
   }
 
   async function handleSignOut() {
+    pendingDraftRef.current = null;
+    setPendingDraft(null);
     await signOut(auth);
     setView('explore');
     notify('You have signed out.');
@@ -280,7 +390,7 @@ export default function App() {
                   setAuthModalMode('signin');
                   return;
                 }
-                if (!userProfile) {
+                if (!isProfileComplete) {
                   setAuthModalMode('onboarding');
                   return;
                 }
@@ -313,7 +423,7 @@ export default function App() {
               <span className="text-xs text-slate-400 whitespace-nowrap">
                 Loading...
               </span>
-            ) : firebaseUser ? (
+            ) : isProfileComplete ? (
               <button
                 type="button"
                 onClick={handleSignOut}
@@ -365,7 +475,7 @@ export default function App() {
             listings={displayListings}
             loading={loadingListings}
             compareIds={compareIds}
-            isSignedIn={Boolean(firebaseUser)}
+            isSignedIn={isProfileComplete}
             onToggleCompare={toggleCompare}
             onOpenDetails={openHouseDetails}
             onOpenCompare={() => setView('compare')}
@@ -378,13 +488,15 @@ export default function App() {
         {view === 'details' && selectedHouse && (
           <ListingDetailPage
             house={selectedHouse}
-            currentUser={userProfile}
-            currentPrivate={userPrivate}
+            currentUser={isProfileComplete ? userProfile : null}
+            currentPrivate={isProfileComplete ? userPrivate : null}
             isCompared={compareIds.includes(selectedHouse.id)}
             myReservations={myReservations}
             onToggleCompare={toggleCompare}
             onBack={() => setView('explore')}
-            onRequireSignIn={() => setAuthModalMode('signin')}
+            onRequireSignIn={() =>
+              setAuthModalMode(firebaseUser ? 'onboarding' : 'signin')
+            }
             onReservationCreated={(res) =>
               setMyReservations((prev) => [res, ...prev])
             }
@@ -401,7 +513,7 @@ export default function App() {
           />
         )}
 
-        {view === 'workspace' && userProfile && (
+        {view === 'workspace' && isProfileComplete && userProfile && (
           <WorkspacePage
             userProfile={userProfile}
             userPrivate={userPrivate}
@@ -421,7 +533,7 @@ export default function App() {
         {view === 'about' && (
           <AboutPage
             onExplore={() => setView('explore')}
-            onCreateAccount={!firebaseUser ? openCreateAccount : undefined}
+            onCreateAccount={!isProfileComplete ? openCreateAccount : undefined}
           />
         )}
       </main>
@@ -470,10 +582,12 @@ export default function App() {
           key={`${authModalMode}-${pendingRole}`}
           mode={authModalMode}
           preselectedRole={pendingRole}
+          initialDraft={pendingDraft ?? undefined}
           initialEmail={firebaseUser?.email || ''}
           initialDisplayName={firebaseUser?.displayName || ''}
           onGoogleSignIn={handleGoogleSignIn}
           onCompleteOnboarding={handleCompleteOnboarding}
+          onCancelOnboarding={handleCancelOnboarding}
           onClose={() => setAuthModalMode(null)}
         />
       )}
