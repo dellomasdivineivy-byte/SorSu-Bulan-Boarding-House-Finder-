@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   PlusCircle,
   ShieldCheck,
+  Trash2,
   UserCircle,
   Users,
   XCircle,
@@ -15,6 +16,7 @@ import {
   addHousePhoto,
   createBoardingHouse,
   createRoomListing,
+  deleteBoardingHouseCascade,
   fetchAllAdminRequests,
   fetchAllBoardingHousesAdmin,
   fetchAllReservationsAdmin,
@@ -162,6 +164,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   const [seeding, setSeeding] = useState(false);
   const [adminRequestReason, setAdminRequestReason] = useState('');
   const [submittingAdminReq, setSubmittingAdminReq] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<BoardingHouse | null>(null);
+  const [deletingHouse, setDeletingHouse] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   useEffect(() => {
     setProfileForm({
@@ -792,17 +797,32 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                           </div>
                         </div>
 
-                        <span
-                          className={`text-xs font-bold capitalize ${
-                            h.status === 'approved'
-                              ? 'text-emerald-700'
-                              : h.status === 'rejected'
-                                ? 'text-rose-700'
-                                : 'text-amber-700'
-                          }`}
-                        >
-                          {h.status}
-                        </span>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span
+                            className={`text-xs font-bold capitalize ${
+                              h.status === 'approved'
+                                ? 'text-emerald-700'
+                                : h.status === 'rejected'
+                                  ? 'text-rose-700'
+                                  : 'text-amber-700'
+                            }`}
+                          >
+                            {h.status}
+                          </span>
+                          {(isAdmin || h.ownerId === userProfile.uid) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteError('');
+                                setDeleteTarget(h);
+                              }}
+                              className="h-8 px-3 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100 inline-flex items-center gap-1.5 whitespace-nowrap"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1766,7 +1786,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                     <th className="py-2.5 pr-4">Barangay</th>
                     <th className="py-2.5 pr-4 text-right">Rent</th>
                     <th className="py-2.5 pr-4">Owner</th>
-                    <th className="py-2.5">Status</th>
+                    <th className="py-2.5 pr-4">Status</th>
+                    <th className="py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1788,8 +1809,23 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       <td className="py-3 pr-4 text-slate-600">
                         {item.ownerName}
                       </td>
-                      <td className="py-3 capitalize font-semibold text-xs">
+                      <td className="py-3 pr-4 capitalize font-semibold text-xs">
                         {item.status}
+                      </td>
+                      <td className="py-3 text-right">
+                        {(isAdmin || item.ownerId === userProfile.uid) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteError('');
+                              setDeleteTarget(item);
+                            }}
+                            className="h-8 px-3 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100 inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -2030,6 +2066,98 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           )}
         </div>
       </div>
+
+      {/* Delete Boarding House Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+          onClick={() => {
+            if (!deletingHouse) setDeleteTarget(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-house-title"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 shadow-xl space-y-4"
+          >
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-rose-700">
+                Confirm Deletion
+              </p>
+              <h3
+                id="delete-house-title"
+                className="text-lg font-bold text-slate-900 mt-1"
+              >
+                Delete “{deleteTarget.name}”?
+              </h3>
+              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+                This will permanently remove the boarding house listing, all of
+                its room records, and all uploaded facility photos. This action
+                cannot be undone.
+              </p>
+            </div>
+
+            {deleteError && (
+              <div className="p-3 text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-lg break-words">
+                {deleteError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={deletingHouse}
+                onClick={() => setDeleteTarget(null)}
+                className="h-10 px-4 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingHouse}
+                onClick={async () => {
+                  setDeleteError('');
+                  setDeletingHouse(true);
+                  try {
+                    const { deletedRooms, deletedPhotos } =
+                      await deleteBoardingHouseCascade({
+                        houseId: deleteTarget.id,
+                        callerUid: userProfile.uid,
+                        isAdmin,
+                      });
+                    const deletedName = deleteTarget.name;
+                    setDeleteTarget(null);
+                    await refreshWorkspace();
+                    await onDirectoryChanged();
+                    onNotify(
+                      `Deleted “${deletedName}” (${deletedRooms} room${deletedRooms === 1 ? '' : 's'}, ${deletedPhotos} photo${deletedPhotos === 1 ? '' : 's'} removed).`
+                    );
+                  } catch (err) {
+                    const msg =
+                      err instanceof Error
+                        ? err.message
+                        : 'Unable to delete boarding house listing.';
+                    console.error(
+                      `[WorkspacePage] Delete failed for ${deleteTarget.id}:`,
+                      err
+                    );
+                    setDeleteError(msg);
+                    onNotify(msg, true);
+                  } finally {
+                    setDeletingHouse(false);
+                  }
+                }}
+                className="h-10 px-4 text-sm font-semibold text-white bg-rose-700 rounded-lg hover:bg-rose-800 disabled:opacity-60 inline-flex items-center gap-1.5"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{deletingHouse ? 'Deleting...' : 'Delete Permanently'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

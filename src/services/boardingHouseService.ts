@@ -315,6 +315,97 @@ export async function deleteHousePhoto(
   }
 }
 
+export async function deleteBoardingHouseCascade(params: {
+  houseId: string;
+  callerUid: string;
+  isAdmin: boolean;
+}): Promise<{ deletedRooms: number; deletedPhotos: number }> {
+  const { houseId, callerUid, isAdmin } = params;
+
+  // Step 1: Delete rooms matching boardingHouseId first.
+  let roomDocs;
+  try {
+    const roomsQuery = isAdmin
+      ? query(
+          collection(db, 'rooms'),
+          where('boardingHouseId', '==', houseId),
+          limit(200)
+        )
+      : query(
+          collection(db, 'rooms'),
+          where('boardingHouseId', '==', houseId),
+          where('ownerId', '==', callerUid),
+          limit(200)
+        );
+    const roomsSnap = await getDocs(roomsQuery);
+    roomDocs = roomsSnap.docs;
+  } catch (error) {
+    console.error(`Failed to list rooms for deletion (${houseId}):`, error);
+    handleFirestoreError(error, OperationType.LIST, 'rooms');
+  }
+
+  if (roomDocs.length > 0) {
+    try {
+      const roomsBatch = writeBatch(db);
+      roomDocs.forEach((d) => roomsBatch.delete(d.ref));
+      await roomsBatch.commit();
+    } catch (error) {
+      console.error(`Failed to delete rooms for house (${houseId}):`, error);
+      handleFirestoreError(error, OperationType.DELETE, 'rooms');
+    }
+  }
+
+  // Step 2: Delete photos subcollection while parent house still exists.
+  let photoDocs;
+  try {
+    const photosCol = collection(db, 'boardingHouses', houseId, 'photos');
+    const photosQuery = isAdmin
+      ? query(photosCol, limit(200))
+      : query(photosCol, where('ownerId', '==', callerUid), limit(200));
+    const photosSnap = await getDocs(photosQuery);
+    photoDocs = photosSnap.docs;
+  } catch (error) {
+    console.error(`Failed to list photos for deletion (${houseId}):`, error);
+    handleFirestoreError(
+      error,
+      OperationType.LIST,
+      `boardingHouses/${houseId}/photos`
+    );
+  }
+
+  if (photoDocs.length > 0) {
+    try {
+      const photosBatch = writeBatch(db);
+      photoDocs.forEach((d) => photosBatch.delete(d.ref));
+      await photosBatch.commit();
+    } catch (error) {
+      console.error(`Failed to delete photos for house (${houseId}):`, error);
+      handleFirestoreError(
+        error,
+        OperationType.DELETE,
+        `boardingHouses/${houseId}/photos`
+      );
+    }
+  }
+
+  // Step 3: Delete the boardingHouses document last.
+  try {
+    await deleteDoc(doc(db, 'boardingHouses', houseId));
+  } catch (error) {
+    console.error(`Failed to delete boarding house (${houseId}):`, error);
+    handleFirestoreError(
+      error,
+      OperationType.DELETE,
+      `boardingHouses/${houseId}`
+    );
+  }
+
+  return {
+    deletedRooms: roomDocs.length,
+    deletedPhotos: photoDocs.length,
+  };
+}
+
 export async function fetchRoomsForHouse(
   boardingHouseId: string
 ): Promise<RoomListing[]> {
