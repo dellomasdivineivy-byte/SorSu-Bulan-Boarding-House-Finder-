@@ -75,6 +75,9 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
   const [photos, setPhotos] = useState<HousePhoto[]>([]);
   const [feedback, setFeedback] = useState<FeedbackItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [roomsError, setRoomsError] = useState<string | null>(null);
+  const [photosError, setPhotosError] = useState<string | null>(null);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   // Reservation modal state
@@ -103,6 +106,10 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
     let active = true;
     async function loadDetails() {
       setLoading(true);
+      setRoomsError(null);
+      setPhotosError(null);
+      setFeedbackError(null);
+
       if (house.isCatalogDemo) {
         if (!active) return;
         setRooms(
@@ -118,26 +125,69 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
         return;
       }
 
-      try {
-        const [roomDocs, photoDocs, fbDocs] = await Promise.all([
-          fetchRoomsForHouse(house.id),
-          fetchHousePhotos(house.id),
-          fetchHouseFeedback(house.id),
-        ]);
-        if (!active) return;
-        setRooms(roomDocs);
-        setPhotos(photoDocs);
-        setFeedback(fbDocs);
-      } catch (err) {
-        if (active) {
-          onNotify(
-            err instanceof Error ? err.message : 'Unable to load room details.',
-            true
-          );
-        }
-      } finally {
-        if (active) setLoading(false);
+      const [roomsRes, photosRes, feedbackRes] = await Promise.allSettled([
+        fetchRoomsForHouse(house.id),
+        fetchHousePhotos(house.id),
+        fetchHouseFeedback(house.id),
+      ]);
+
+      if (!active) return;
+
+      const messages: string[] = [];
+
+      if (roomsRes.status === 'fulfilled') {
+        setRooms(roomsRes.value);
+      } else {
+        const msg =
+          roomsRes.reason instanceof Error
+            ? roomsRes.reason.message
+            : 'Unable to load rooms.';
+        console.error(
+          `[ListingDetailPage] rooms query failed for ${house.id}:`,
+          roomsRes.reason
+        );
+        setRooms([]);
+        setRoomsError(msg);
+        messages.push(`Rooms: ${msg}`);
       }
+
+      if (photosRes.status === 'fulfilled') {
+        setPhotos(photosRes.value);
+      } else {
+        const msg =
+          photosRes.reason instanceof Error
+            ? photosRes.reason.message
+            : 'Unable to load photos.';
+        console.error(
+          `[ListingDetailPage] photos query failed for ${house.id}:`,
+          photosRes.reason
+        );
+        setPhotos([]);
+        setPhotosError(msg);
+        messages.push(`Photos: ${msg}`);
+      }
+
+      if (feedbackRes.status === 'fulfilled') {
+        setFeedback(feedbackRes.value);
+      } else {
+        const msg =
+          feedbackRes.reason instanceof Error
+            ? feedbackRes.reason.message
+            : 'Unable to load feedback.';
+        console.error(
+          `[ListingDetailPage] feedback query failed for ${house.id}:`,
+          feedbackRes.reason
+        );
+        setFeedback([]);
+        setFeedbackError(msg);
+        messages.push(`Feedback: ${msg}`);
+      }
+
+      if (messages.length > 0) {
+        onNotify(messages.join(' | '), true);
+      }
+
+      setLoading(false);
     }
 
     void loadDetails();
@@ -478,9 +528,20 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
               </div>
             )}
 
+            {photosError && (
+              <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 text-xs text-rose-800 break-words">
+                <strong>Unable to load facility photos:</strong> {photosError}
+              </div>
+            )}
+
             {loading ? (
               <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-500">
                 Loading room availability...
+              </div>
+            ) : roomsError ? (
+              <div className="bg-rose-50 border border-rose-200 rounded-xl p-5 text-sm text-rose-800 space-y-1 break-words">
+                <p className="font-semibold">Unable to load rooms from Firestore</p>
+                <p className="text-xs font-mono leading-relaxed">{roomsError}</p>
               </div>
             ) : rooms.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-600">
@@ -625,7 +686,14 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
               )}
             </div>
 
-            {feedback.length === 0 ? (
+            {feedbackError ? (
+              <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 text-sm text-rose-800 space-y-1 break-words">
+                <p className="font-semibold">Unable to load student feedback</p>
+                <p className="text-xs font-mono leading-relaxed">
+                  {feedbackError}
+                </p>
+              </div>
+            ) : feedback.length === 0 ? (
               <p className="text-sm text-slate-500">
                 No student feedback posted yet. Be the first to share your
                 experience after visiting.

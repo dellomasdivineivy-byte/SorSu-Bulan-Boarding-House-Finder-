@@ -322,11 +322,13 @@ export async function fetchRoomsForHouse(
     const q = query(
       collection(db, 'rooms'),
       where('boardingHouseId', '==', boardingHouseId),
+      where('houseStatus', '==', 'approved'),
       limit(30)
     );
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as RoomListing);
   } catch (error) {
+    console.error(`Failed to fetch rooms for house "${boardingHouseId}":`, error);
     handleFirestoreError(error, OperationType.LIST, 'rooms');
   }
 }
@@ -431,11 +433,16 @@ export async function fetchHouseFeedback(
     const q = query(
       collection(db, 'feedback'),
       where('boardingHouseId', '==', boardingHouseId),
+      where('houseStatus', '==', 'approved'),
       limit(40)
     );
     const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as FeedbackItem);
   } catch (error) {
+    console.error(
+      `Failed to fetch feedback for house "${boardingHouseId}":`,
+      error
+    );
     handleFirestoreError(error, OperationType.LIST, 'feedback');
   }
 }
