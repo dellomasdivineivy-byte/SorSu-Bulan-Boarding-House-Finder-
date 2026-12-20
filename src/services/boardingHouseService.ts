@@ -640,55 +640,236 @@ export async function fetchAllUsersAdmin(): Promise<UserProfile[]> {
   }
 }
 
+function buildStarterHousePayload(
+  house: BoardingHouse,
+  adminUid: string
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    id: house.id,
+    ownerId: adminUid,
+    ownerName: clampStr(house.ownerName, 100) || 'Owner',
+    name: clampStr(house.name, 80),
+    address: clampStr(house.address, 160),
+    barangay: clampStr(house.barangay, 60),
+    monthlyRent: Math.max(1, Math.min(100000, Number(house.monthlyRent) || 1500)),
+    wifiAvailable: Boolean(house.wifiAvailable),
+    subMeteredElectricity: Boolean(house.subMeteredElectricity),
+    availableSlots: Math.max(
+      0,
+      Math.min(500, Math.round(Number(house.availableSlots) || 0))
+    ),
+    status: 'approved',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (house.description?.trim()) {
+    payload.description = clampStr(house.description, 600);
+  }
+  if (house.inclusions?.trim()) {
+    payload.inclusions = clampStr(house.inclusions, 500);
+  }
+  if (house.signalNotes?.trim()) {
+    payload.signalNotes = clampStr(house.signalNotes, 140);
+  }
+  if (house.roomCondition?.trim()) {
+    payload.roomCondition = clampStr(house.roomCondition, 300);
+  }
+  if (house.contactNumber?.trim()) {
+    payload.contactNumber = clampStr(house.contactNumber, 20);
+  }
+  if (house.distanceMinutes !== undefined) {
+    payload.distanceMinutes = Math.max(
+      1,
+      Math.min(120, Math.round(Number(house.distanceMinutes)))
+    );
+  }
+  if (house.curfewNotes?.trim()) {
+    payload.curfewNotes = clampStr(house.curfewNotes, 120);
+  }
+  if (house.coverPhoto?.trim()) {
+    payload.coverPhoto = house.coverPhoto.slice(0, 120000);
+  }
+
+  return payload;
+}
+
+function buildStarterRoomPayload(
+  room: RoomListing,
+  adminUid: string
+): Record<string, unknown> {
+  const capacity = Math.max(1, Math.min(50, Math.round(Number(room.capacity) || 1)));
+  const availableSlots = Math.max(
+    0,
+    Math.min(capacity, Math.round(Number(room.availableSlots) || 0))
+  );
+  const payload: Record<string, unknown> = {
+    id: room.id,
+    boardingHouseId: room.boardingHouseId,
+    boardingHouseName: clampStr(room.boardingHouseName, 80),
+    houseStatus: 'approved',
+    ownerId: adminUid,
+    roomType: room.roomType,
+    capacity,
+    availableSlots,
+    availabilityStatus: availableSlots > 0 ? 'Available' : 'Full',
+    monthlyRent: Math.max(1, Math.min(100000, Number(room.monthlyRent) || 1500)),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (room.roomCondition?.trim()) {
+    payload.roomCondition = clampStr(room.roomCondition, 300);
+  }
+  if (room.photoUrl?.trim()) {
+    payload.photoUrl = room.photoUrl.slice(0, 120000);
+  }
+
+  return payload;
+}
+
+function buildStarterPhotoPayload(
+  photo: HousePhoto,
+  adminUid: string
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    id: photo.id,
+    boardingHouseId: photo.boardingHouseId,
+    ownerId: adminUid,
+    category: photo.category,
+    url: photo.url.slice(0, 120000),
+    createdAt: serverTimestamp(),
+  };
+  if (photo.caption?.trim()) {
+    payload.caption = clampStr(photo.caption, 100);
+  }
+  return payload;
+}
+
+function buildStarterFeedbackPayload(
+  fb: FeedbackItem,
+  adminUid: string
+): Record<string, unknown> {
+  return {
+    id: fb.id,
+    boardingHouseId: fb.boardingHouseId,
+    houseStatus: 'approved',
+    studentId: adminUid,
+    studentName: clampStr(fb.studentName, 100) || 'Student',
+    rating: Math.max(1, Math.min(5, Math.round(Number(fb.rating) || 5))),
+    comment: clampStr(fb.comment, 500),
+    createdAt: serverTimestamp(),
+  };
+}
+
 export async function seedStarterCatalogAdmin(adminUid: string): Promise<void> {
+  // Step 1: Commit missing boardingHouses FIRST so exists(/boardingHouses/{id}) passes
+  // for child rooms/photos/feedback reads and creates.
+  let houseSnaps;
   try {
-    const batch = writeBatch(db);
-
-    STARTER_HOUSES.forEach((house) => {
-      const { isCatalogDemo: _omit, ...rest } = house;
-      void _omit;
-      batch.set(doc(db, 'boardingHouses', house.id), {
-        ...rest,
-        ownerId: adminUid,
-        status: 'approved',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    });
-
-    STARTER_ROOMS.forEach((room) => {
-      batch.set(doc(db, 'rooms', room.id), {
-        ...room,
-        ownerId: adminUid,
-        houseStatus: 'approved',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    });
-
-    STARTER_PHOTOS.forEach((photo) => {
-      batch.set(
-        doc(db, 'boardingHouses', photo.boardingHouseId, 'photos', photo.id),
-        {
-          ...photo,
-          ownerId: adminUid,
-          createdAt: serverTimestamp(),
-        }
-      );
-    });
-
-    STARTER_FEEDBACK.forEach((fb) => {
-      batch.set(doc(db, 'feedback', fb.id), {
-        ...fb,
-        studentId: adminUid,
-        houseStatus: 'approved',
-        createdAt: serverTimestamp(),
-      });
-    });
-
-    await batch.commit();
+    houseSnaps = await Promise.all(
+      STARTER_HOUSES.map((h) => getDoc(doc(db, 'boardingHouses', h.id)))
+    );
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'boardingHouses');
+    handleFirestoreError(error, OperationType.GET, 'boardingHouses');
+  }
+
+  const missingHouses = STARTER_HOUSES.filter((_, i) => !houseSnaps[i].exists());
+  if (missingHouses.length > 0) {
+    try {
+      const housesBatch = writeBatch(db);
+      missingHouses.forEach((house) => {
+        housesBatch.set(
+          doc(db, 'boardingHouses', house.id),
+          buildStarterHousePayload(house, adminUid)
+        );
+      });
+      await housesBatch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'boardingHouses');
+    }
+  }
+
+  // Step 2: Check and commit rooms after houses exist in committed DB state.
+  let roomSnaps;
+  try {
+    roomSnaps = await Promise.all(
+      STARTER_ROOMS.map((r) => getDoc(doc(db, 'rooms', r.id)))
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'rooms');
+  }
+
+  const missingRooms = STARTER_ROOMS.filter((_, i) => !roomSnaps[i].exists());
+  if (missingRooms.length > 0) {
+    try {
+      const roomsBatch = writeBatch(db);
+      missingRooms.forEach((room) => {
+        roomsBatch.set(
+          doc(db, 'rooms', room.id),
+          buildStarterRoomPayload(room, adminUid)
+        );
+      });
+      await roomsBatch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'rooms');
+    }
+  }
+
+  // Step 3: Check and commit facility photos after parent houses exist.
+  let photoSnaps;
+  try {
+    photoSnaps = await Promise.all(
+      STARTER_PHOTOS.map((p) =>
+        getDoc(doc(db, 'boardingHouses', p.boardingHouseId, 'photos', p.id))
+      )
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'boardingHouses/photos');
+  }
+
+  const missingPhotos = STARTER_PHOTOS.filter((_, i) => !photoSnaps[i].exists());
+  if (missingPhotos.length > 0) {
+    try {
+      const photosBatch = writeBatch(db);
+      missingPhotos.forEach((photo) => {
+        photosBatch.set(
+          doc(db, 'boardingHouses', photo.boardingHouseId, 'photos', photo.id),
+          buildStarterPhotoPayload(photo, adminUid)
+        );
+      });
+      await photosBatch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'boardingHouses/photos');
+    }
+  }
+
+  // Step 4: Check and commit starter feedback after parent houses exist.
+  let feedbackSnaps;
+  try {
+    feedbackSnaps = await Promise.all(
+      STARTER_FEEDBACK.map((f) => getDoc(doc(db, 'feedback', f.id)))
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'feedback');
+  }
+
+  const missingFeedback = STARTER_FEEDBACK.filter(
+    (_, i) => !feedbackSnaps[i].exists()
+  );
+  if (missingFeedback.length > 0) {
+    try {
+      const feedbackBatch = writeBatch(db);
+      missingFeedback.forEach((fb) => {
+        feedbackBatch.set(
+          doc(db, 'feedback', fb.id),
+          buildStarterFeedbackPayload(fb, adminUid)
+        );
+      });
+      await feedbackBatch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'feedback');
+    }
   }
 }
 
