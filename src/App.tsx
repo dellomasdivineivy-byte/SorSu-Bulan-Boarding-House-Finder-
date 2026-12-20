@@ -77,6 +77,11 @@ export default function App() {
     try {
       const docs = await fetchApprovedBoardingHouses();
       setFirestoreListings(docs);
+      setSelectedHouse((prev) => {
+        if (!prev) return prev;
+        const fresh = docs.find((d) => d.id === prev.id);
+        return fresh ?? prev;
+      });
     } catch (err) {
       notify(
         err instanceof Error
@@ -490,6 +495,7 @@ export default function App() {
             house={selectedHouse}
             currentUser={isProfileComplete ? userProfile : null}
             currentPrivate={isProfileComplete ? userPrivate : null}
+            isAdmin={isAdmin}
             isCompared={compareIds.includes(selectedHouse.id)}
             myReservations={myReservations}
             onToggleCompare={toggleCompare}
@@ -500,6 +506,21 @@ export default function App() {
             onReservationCreated={(res) =>
               setMyReservations((prev) => [res, ...prev])
             }
+            onReservationCancelled={(reservationId) =>
+              setMyReservations((prev) =>
+                prev.map((r) =>
+                  r.id === reservationId ? { ...r, status: 'cancelled' } : r
+                )
+              )
+            }
+            onOpenReservations={() => {
+              if (!isProfileComplete) {
+                setAuthModalMode(firebaseUser ? 'onboarding' : 'signin');
+                return;
+              }
+              setView('workspace');
+            }}
+            onDirectoryChanged={loadDirectory}
             onNotify={notify}
           />
         )}

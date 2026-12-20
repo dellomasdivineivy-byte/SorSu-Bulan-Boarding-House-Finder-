@@ -342,7 +342,9 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
                         onClick={() => onOpenDetails(house)}
                         className="flex-1 h-10 px-4 text-sm font-semibold text-white bg-indigo-800 rounded-lg hover:bg-indigo-900 transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                       >
-                        <span>View Details</span>
+                        <span>
+                          {slotsOpen > 0 ? 'View & Reserve' : 'View Details'}
+                        </span>
                         <ArrowUpRight className="w-4 h-4" />
                       </button>
 

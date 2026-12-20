@@ -22,7 +22,9 @@ import {
   fetchHouseFeedback,
   fetchHousePhotos,
   fetchRoomsForHouse,
+  seedStarterCatalogAdmin,
   submitFeedback,
+  updateReservationStatusStudent,
 } from '../services/boardingHouseService';
 import type {
   BoardingHouse,
@@ -40,12 +42,16 @@ interface ListingDetailPageProps {
   house: BoardingHouse;
   currentUser: UserProfile | null;
   currentPrivate: UserPrivateInfo | null;
+  isAdmin: boolean;
   isCompared: boolean;
   myReservations: ReservationItem[];
   onToggleCompare: (id: string) => void;
   onBack: () => void;
   onRequireSignIn: () => void;
   onReservationCreated: (res: ReservationItem) => void;
+  onReservationCancelled: (reservationId: string) => void;
+  onOpenReservations: () => void;
+  onDirectoryChanged: () => Promise<void>;
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
@@ -53,12 +59,16 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
   house,
   currentUser,
   currentPrivate,
+  isAdmin,
   isCompared,
   myReservations,
   onToggleCompare,
   onBack,
   onRequireSignIn,
   onReservationCreated,
+  onReservationCancelled,
+  onOpenReservations,
+  onDirectoryChanged,
   onNotify,
 }) => {
   const [rooms, setRooms] = useState<RoomListing[]>([]);
@@ -69,8 +79,20 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
 
   // Reservation modal state
   const [reserveTarget, setReserveTarget] = useState<RoomListing | null>(null);
+  const [reserveContact, setReserveContact] = useState(
+    currentPrivate?.contactNumber || ''
+  );
+  const [moveInDate, setMoveInDate] = useState('');
+  const [stayDuration, setStayDuration] = useState('1 Semester');
   const [reserveMsg, setReserveMsg] = useState('');
+  const [reserveError, setReserveError] = useState('');
   const [reserving, setReserving] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [publishingCatalog, setPublishingCatalog] = useState(false);
+
+  useEffect(() => {
+    setReserveContact(currentPrivate?.contactNumber || '');
+  }, [currentPrivate?.contactNumber]);
 
   // Feedback form state
   const [rating, setRating] = useState(5);
@@ -146,21 +168,93 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
       ).toFixed(1)
     : null;
 
+  const availableRooms = rooms.filter(
+    (r) => r.availableSlots > 0 && r.availabilityStatus !== 'Full'
+  );
+
+  function openReserveModal(room?: RoomListing) {
+    if (!currentUser) {
+      onRequireSignIn();
+      return;
+    }
+    const target = room || availableRooms[0] || null;
+    if (!target) {
+      onNotify('All rooms in this boarding house are currently full.', true);
+      return;
+    }
+    setReserveError('');
+    setReserveContact(currentPrivate?.contactNumber || '');
+    setReserveTarget(target);
+  }
+
+  async function handlePublishStarterNow() {
+    if (!currentUser || !isAdmin) return;
+    setPublishingCatalog(true);
+    try {
+      await seedStarterCatalogAdmin(currentUser.uid);
+      await onDirectoryChanged();
+      onNotify(
+        'All 10 starter Bulan listings are now live. Students can reserve rooms immediately.'
+      );
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : 'Unable to publish starter listings.',
+        true
+      );
+    } finally {
+      setPublishingCatalog(false);
+    }
+  }
+
+  async function handleCancelReservation(resId: string) {
+    setCancellingId(resId);
+    try {
+      await updateReservationStatusStudent(resId, { status: 'cancelled' });
+      onReservationCancelled(resId);
+      onNotify('Reservation request cancelled.');
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Unable to cancel reservation.',
+        true
+      );
+    } finally {
+      setCancellingId(null);
+    }
+  }
+
   async function handleReserveSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setReserveError('');
     if (!reserveTarget) return;
     if (!currentUser) {
       onRequireSignIn();
       return;
     }
     if (house.isCatalogDemo) {
-      onNotify(
-        'This is a starter preview listing. Ask an administrator to publish starter listings to the database or choose an owner-submitted listing.',
-        true
+      setReserveError(
+        'This starter listing is still in preview mode. An administrator must publish the starter listings to enable live reservations.'
       );
-      setReserveTarget(null);
       return;
     }
+    const contactDigits = reserveContact.replace(/\D/g, '');
+    if (contactDigits.length < 10 || contactDigits.length > 13) {
+      setReserveError('Please enter a valid 10–13 digit contact number.');
+      return;
+    }
+
+    const detailsParts = [
+      moveInDate ? `Move-in: ${moveInDate}` : '',
+      stayDuration ? `Stay: ${stayDuration}` : '',
+    ].filter(Boolean);
+    const combinedMessage = [
+      detailsParts.join(' · '),
+      reserveMsg.trim(),
+    ]
+      .filter(Boolean)
+      .join(' — ')
+      .slice(0, 400);
 
     setReserving(true);
     try {
@@ -169,17 +263,19 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
         room: reserveTarget,
         studentId: currentUser.uid,
         studentName: currentUser.displayName,
-        studentContact: currentPrivate?.contactNumber || '',
-        message: reserveMsg,
+        studentContact: reserveContact.trim(),
+        message: combinedMessage || undefined,
       });
       onReservationCreated(created);
       setReserveTarget(null);
       setReserveMsg('');
-      onNotify('Reservation request sent to the boarding house owner.');
-    } catch (err) {
+      setMoveInDate('');
       onNotify(
-        err instanceof Error ? err.message : 'Failed to submit reservation.',
-        true
+        'Reservation request sent! Track owner updates under Workspace → My Reservations.'
+      );
+    } catch (err) {
+      setReserveError(
+        err instanceof Error ? err.message : 'Failed to submit reservation.'
       );
     } finally {
       setReserving(false);
@@ -350,7 +446,7 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
           </div>
 
           {/* Available Rooms */}
-          <div className="space-y-4">
+          <div id="rooms-section" className="space-y-4">
             <div className="flex items-baseline justify-between">
               <h2 className="text-xl font-bold text-slate-900">
                 Rooms & Availability
@@ -359,6 +455,28 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
                 {rooms.length} room option{rooms.length === 1 ? '' : 's'}
               </span>
             </div>
+
+            {house.isCatalogDemo && (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs text-amber-900 leading-relaxed">
+                  <strong>Preview Listing:</strong> This house is not yet
+                  published to the live database, so online room reservations
+                  are paused until an admin publishes the starter catalog.
+                </p>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    disabled={publishingCatalog}
+                    onClick={() => void handlePublishStarterNow()}
+                    className="h-9 px-3.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg disabled:opacity-60 whitespace-nowrap shrink-0"
+                  >
+                    {publishingCatalog
+                      ? 'Publishing...'
+                      : 'Publish All 10 Listings'}
+                  </button>
+                )}
+              </div>
+            )}
 
             {loading ? (
               <div className="bg-white border border-slate-200 rounded-xl p-6 text-sm text-slate-500">
@@ -375,8 +493,11 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
             ) : (
               <div className="space-y-4">
                 {rooms.map((room) => {
-                  const alreadyPending = myReservations.some(
+                  const pendingReservation = myReservations.find(
                     (r) => r.roomId === room.id && r.status === 'pending'
+                  );
+                  const approvedReservation = myReservations.find(
+                    (r) => r.roomId === room.id && r.status === 'approved'
                   );
                   const isAvailable =
                     room.availableSlots > 0 &&
@@ -430,29 +551,51 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
                         </div>
                       </div>
 
-                      <div className="shrink-0">
-                        {alreadyPending ? (
+                      <div className="shrink-0 flex flex-wrap items-center gap-2">
+                        {approvedReservation ? (
                           <button
                             type="button"
-                            disabled
-                            className="w-full sm:w-auto h-10 px-4 text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded-lg cursor-not-allowed whitespace-nowrap"
+                            onClick={onOpenReservations}
+                            className="w-full sm:w-auto h-10 px-4 text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg hover:bg-emerald-100 whitespace-nowrap"
                           >
-                            Request Pending
+                            Slot Approved · View
                           </button>
+                        ) : pendingReservation ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={onOpenReservations}
+                              className="h-10 px-3.5 text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded-lg hover:bg-amber-100 whitespace-nowrap"
+                            >
+                              Pending · View
+                            </button>
+                            <button
+                              type="button"
+                              disabled={cancellingId === pendingReservation.id}
+                              onClick={() =>
+                                void handleCancelReservation(
+                                  pendingReservation.id
+                                )
+                              }
+                              className="h-10 px-3 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 disabled:opacity-50 whitespace-nowrap"
+                            >
+                              {cancellingId === pendingReservation.id
+                                ? 'Cancelling...'
+                                : 'Cancel'}
+                            </button>
+                          </>
                         ) : (
                           <button
                             type="button"
                             disabled={!isAvailable}
-                            onClick={() => {
-                              if (!currentUser) {
-                                onRequireSignIn();
-                                return;
-                              }
-                              setReserveTarget(room);
-                            }}
+                            onClick={() => openReserveModal(room)}
                             className="w-full sm:w-auto h-10 px-4 text-sm font-semibold text-white bg-indigo-800 rounded-lg hover:bg-indigo-900 disabled:bg-slate-200 disabled:text-slate-500 transition-colors whitespace-nowrap"
                           >
-                            {isAvailable ? 'Reserve Slot' : 'Room Full'}
+                            {isAvailable
+                              ? currentUser
+                                ? 'Reserve Room'
+                                : 'Sign In to Reserve'
+                              : 'Room Full'}
                           </button>
                         )}
                       </div>
@@ -619,6 +762,18 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
           <div className="pt-4 border-t border-slate-100 space-y-2.5">
             <button
               type="button"
+              disabled={availableRooms.length === 0}
+              onClick={() => openReserveModal()}
+              className="w-full h-11 px-4 text-sm font-semibold text-white bg-indigo-800 rounded-lg hover:bg-indigo-900 disabled:bg-slate-200 disabled:text-slate-500 transition-colors"
+            >
+              {availableRooms.length > 0
+                ? currentUser
+                  ? 'Reserve a Room'
+                  : 'Sign In to Reserve'
+                : 'No Open Rooms'}
+            </button>
+            <button
+              type="button"
               onClick={() => onToggleCompare(house.id)}
               className={`w-full h-10 px-4 text-sm font-semibold rounded-lg border transition-colors inline-flex items-center justify-center gap-2 ${
                 isCompared
@@ -655,17 +810,16 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleReserveSubmit}
-            className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 shadow-xl space-y-4"
+            className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 shadow-xl space-y-4 max-h-[92vh] overflow-y-auto"
           >
-            <div className="flex items-start justify-between">
+            <div className="flex items-start justify-between gap-4">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">
-                  Request Room Slot
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {house.name} · {reserveTarget.roomType} Room (
-                  {formatPhp(reserveTarget.monthlyRent)}/mo)
+                <p className="text-xs font-semibold uppercase tracking-wider text-indigo-800">
+                  Room Reservation
                 </p>
+                <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                  Reserve a slot at {house.name}
+                </h3>
               </div>
               <button
                 type="button"
@@ -677,16 +831,115 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
               </button>
             </div>
 
+            {reserveError && (
+              <div className="p-3 text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 rounded-lg">
+                {reserveError}
+              </div>
+            )}
+
+            {house.isCatalogDemo && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
+                <p className="text-xs text-amber-900 leading-relaxed">
+                  This starter listing has not been published to the live
+                  database yet. Once an administrator publishes it, your
+                  reservation will be sent straight to the caretaker.
+                </p>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    disabled={publishingCatalog}
+                    onClick={() => void handlePublishStarterNow()}
+                    className="h-8 px-3 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-md disabled:opacity-60"
+                  >
+                    {publishingCatalog
+                      ? 'Publishing...'
+                      : 'Publish All 10 Listings Now'}
+                  </button>
+                )}
+              </div>
+            )}
+
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Optional note for the caretaker (move-in date, visit schedule)
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Select Room *
+              </label>
+              <select
+                value={reserveTarget.id}
+                onChange={(e) => {
+                  const found = availableRooms.find(
+                    (r) => r.id === e.target.value
+                  );
+                  if (found) setReserveTarget(found);
+                }}
+                className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-700"
+              >
+                {availableRooms.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.roomType} Room — {formatPhp(r.monthlyRent)}/mo (
+                    {r.availableSlots} slot{r.availableSlots === 1 ? '' : 's'}{' '}
+                    left)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Contact Number *
+                </label>
+                <input
+                  required
+                  type="tel"
+                  maxLength={15}
+                  placeholder="09XXXXXXXXX"
+                  value={reserveContact}
+                  onChange={(e) =>
+                    setReserveContact(e.target.value.replace(/[^\d+\- ]/g, ''))
+                  }
+                  className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-700"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Preferred Move-In Date
+                </label>
+                <input
+                  type="date"
+                  value={moveInDate}
+                  min={new Date().toISOString().split('T')[0]}
+                  onChange={(e) => setMoveInDate(e.target.value)}
+                  className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-700"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Planned Length of Stay
+              </label>
+              <select
+                value={stayDuration}
+                onChange={(e) => setStayDuration(e.target.value)}
+                className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-700"
+              >
+                <option value="1 Month">1 Month</option>
+                <option value="1 Semester">1 Semester</option>
+                <option value="1 Academic Year">1 Academic Year</option>
+                <option value="Flexible">Flexible</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Note for the Caretaker (optional)
               </label>
               <textarea
                 rows={3}
-                maxLength={400}
+                maxLength={300}
                 value={reserveMsg}
                 onChange={(e) => setReserveMsg(e.target.value)}
-                placeholder="Hi, I am an incoming SorSu Bulan student and would like to visit this weekend..."
+                placeholder="Hi, I am an incoming SorSu Bulan student and would like to visit or reserve a slot..."
                 className="w-full p-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-700"
               />
             </div>
@@ -701,10 +954,10 @@ export const ListingDetailPage: React.FC<ListingDetailPageProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={reserving}
-                className="h-10 px-4 text-sm font-semibold text-white bg-indigo-800 rounded-lg hover:bg-indigo-900 disabled:opacity-60 transition-colors"
+                disabled={reserving || house.isCatalogDemo}
+                className="h-10 px-4 text-sm font-semibold text-white bg-indigo-800 rounded-lg hover:bg-indigo-900 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed transition-colors"
               >
-                {reserving ? 'Sending...' : 'Send Reservation Request'}
+                {reserving ? 'Sending...' : 'Confirm Reservation Request'}
               </button>
             </div>
           </form>
